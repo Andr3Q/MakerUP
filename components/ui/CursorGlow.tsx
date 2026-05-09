@@ -3,16 +3,14 @@
 import { useEffect, useRef } from 'react';
 
 interface Spark {
-    x: number;
-    y: number;
-    vx: number;
-    vy: number;
-    life: number;
-    maxLife: number;
-    size: number;
-    hue: number;
-    alpha: number;
+    x: number; y: number;
+    vx: number; vy: number;
+    life: number; maxLife: number;
+    size: number; hue: number; alpha: number;
 }
+
+const MAX_SPARKS = 45;          // teto duro — performance constante
+const MAX_SPAWN_PER_FRAME = 2;  // nunca mais que 2 novas partículas por frame
 
 export default function CursorGlow() {
     const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -44,23 +42,24 @@ export default function CursorGlow() {
         window.addEventListener('mousemove', onMove);
 
         const spawn = () => {
+            if (sparks.length >= MAX_SPARKS) return; // teto atingido, não cria mais
             const dx = mouseX - prevX;
             const dy = mouseY - prevY;
             const speed = Math.sqrt(dx * dx + dy * dy);
-            if (speed < 1.5 || mouseX < 0) return;
+            if (speed < 2 || mouseX < 0) return;
 
-            const count = Math.min(Math.floor(speed * 0.18) + 1, 4);
-            for (let i = 0; i < count; i++) {
+            const slots = Math.min(MAX_SPAWN_PER_FRAME, MAX_SPARKS - sparks.length);
+            for (let i = 0; i < slots; i++) {
                 const angle = Math.random() * Math.PI * 2;
-                const vel = Math.random() * 0.9 + 0.2;
+                const vel = Math.random() * 0.8 + 0.2;
                 sparks.push({
-                    x: mouseX + (Math.random() - 0.5) * 12,
-                    y: mouseY + (Math.random() - 0.5) * 12,
+                    x: mouseX + (Math.random() - 0.5) * 10,
+                    y: mouseY + (Math.random() - 0.5) * 10,
                     vx: Math.cos(angle) * vel,
-                    vy: Math.sin(angle) * vel - 0.35,
+                    vy: Math.sin(angle) * vel - 0.3,
                     life: 0,
-                    maxLife: 80 + Math.random() * 60,   // rastro bom sem exagero
-                    size: Math.random() * 1.4 + 0.5,    // tamanho moderado
+                    maxLife: 70 + Math.random() * 50,
+                    size: Math.random() * 1.3 + 0.5,
                     hue: 255 + Math.random() * 55,
                     alpha: 0,
                 });
@@ -73,23 +72,29 @@ export default function CursorGlow() {
             ctx.clearRect(0, 0, canvas.width, canvas.height);
             spawn();
 
-            // Linhas conectando partículas próximas
-            for (let i = 0; i < sparks.length; i++) {
-                for (let j = i + 1; j < sparks.length; j++) {
-                    const a = sparks[i];
-                    const b = sparks[j];
-                    const dist = Math.sqrt((a.x - b.x) ** 2 + (a.y - b.y) ** 2);
-                    if (dist < 55) {
-                        const lineA = Math.min(a.alpha, b.alpha) * (1 - dist / 55) * 0.28;
-                        ctx.beginPath();
-                        ctx.moveTo(a.x, a.y);
-                        ctx.lineTo(b.x, b.y);
-                        ctx.strokeStyle = `hsla(270, 90%, 75%, ${lineA})`;
-                        ctx.lineWidth = 0.4;
-                        ctx.stroke();
+            // Linhas de conexão — só quando poucas partículas (evita O(n²) caro)
+            if (sparks.length < 22) {
+                for (let i = 0; i < sparks.length; i++) {
+                    for (let j = i + 1; j < sparks.length; j++) {
+                        const a = sparks[i], b = sparks[j];
+                        const dx = a.x - b.x, dy = a.y - b.y;
+                        const dist = Math.sqrt(dx * dx + dy * dy);
+                        if (dist < 55) {
+                            const lineA = Math.min(a.alpha, b.alpha) * (1 - dist / 55) * 0.25;
+                            ctx.beginPath();
+                            ctx.moveTo(a.x, a.y);
+                            ctx.lineTo(b.x, b.y);
+                            ctx.strokeStyle = `hsla(270,90%,75%,${lineA.toFixed(3)})`;
+                            ctx.lineWidth = 0.4;
+                            ctx.stroke();
+                        }
                     }
                 }
             }
+
+            // Atualiza física e desenha — shadowBlur definido uma vez fora do loop
+            ctx.shadowColor = 'rgba(190, 130, 255, 0.75)';
+            ctx.shadowBlur = 9;
 
             for (let i = sparks.length - 1; i >= 0; i--) {
                 const s = sparks[i];
@@ -101,36 +106,25 @@ export default function CursorGlow() {
 
                 s.x += s.vx;
                 s.y += s.vy;
-                s.vy += 0.009;
+                s.vy += 0.008;
                 s.vx *= 0.98;
                 s.vy *= 0.98;
 
-                const sz = s.size * (1 - t * 0.28);
+                const sz = Math.max(0.3, s.size * (1 - t * 0.3));
 
-                // Halo moderado
-                const g = ctx.createRadialGradient(s.x, s.y, 0, s.x, s.y, sz * 7);
-                g.addColorStop(0, `hsla(${s.hue}, 100%, 80%, ${s.alpha * 0.22})`);
-                g.addColorStop(1, `hsla(${s.hue}, 100%, 70%, 0)`);
-                ctx.beginPath();
-                ctx.arc(s.x, s.y, sz * 7, 0, Math.PI * 2);
-                ctx.fillStyle = g;
-                ctx.fill();
-
-                // Núcleo
                 ctx.beginPath();
                 ctx.arc(s.x, s.y, sz, 0, Math.PI * 2);
-                ctx.fillStyle = `hsla(${s.hue}, 100%, 90%, ${s.alpha * 0.9})`;
-                ctx.shadowColor = `hsla(${s.hue}, 100%, 75%, ${s.alpha})`;
-                ctx.shadowBlur = 8;
+                ctx.fillStyle = `hsla(${s.hue},100%,88%,${(s.alpha * 0.9).toFixed(3)})`;
                 ctx.fill();
-                ctx.shadowBlur = 0;
             }
+
+            ctx.shadowBlur = 0;
 
             // Anel sutil ao redor do cursor
             if (mouseX > 0) {
                 ctx.beginPath();
-                ctx.arc(mouseX, mouseY, 16, 0, Math.PI * 2);
-                ctx.strokeStyle = 'hsla(270, 80%, 70%, 0.12)';
+                ctx.arc(mouseX, mouseY, 15, 0, Math.PI * 2);
+                ctx.strokeStyle = 'hsla(270,80%,70%,0.12)';
                 ctx.lineWidth = 0.6;
                 ctx.stroke();
             }
